@@ -12,6 +12,7 @@
 #include <QDir>
 #include <QKeySequence>
 #include <QMap>
+#include <QMutex>
 #include <QFont>
 #include <QFontMetrics>
 #include <QVersionNumber>
@@ -121,8 +122,14 @@ public:
     void setVolume(int vol);
     int volume();
     QString thumbnailCacheDir();
+    // Folder that holds mpv (mpv.exe / libmpv-2.dll). Empty = search PATH.
+    QString mpvDirectory();
+    void setMpvDirectory(QString path);
+    // Resolved mpv executable ("" when no mpv installation is available).
     QString mpvBinary();
-    void setMpvBinary(QString path);
+    // Optional ffmpeg from PATH: video thumbnails fall back to it when mpv is
+    // missing (playback still needs mpv / libmpv).
+    QString ffmpegBinary();
     PanelPosition panelPosition();
     void setPanelPosition(PanelPosition);
     bool loopSlideshow();
@@ -141,6 +148,9 @@ public:
     void setEnableSmoothScroll(bool mode);
     bool useThumbnailCache();
     void setUseThumbnailCache(bool mode);
+    // on-disk thumbnail cache limit in MB, 0 = unlimited
+    int thumbnailCacheLimitMB();
+    void setThumbnailCacheLimitMB(int mb);
     QStringList savedPaths();
     void setSavedPaths(QStringList paths);
     QString tmpDir();
@@ -312,6 +322,17 @@ public:
 
 private:
     explicit Settings(QObject *parent = nullptr);
+    // Values read from thumbnail worker threads must not touch QSettings: it is
+    // not safe to use the same instance from several threads. They are resolved
+    // once on the GUI thread and refreshed when the preference changes.
+    void cacheThreadSafeValues();
+    QString mpvBinaryUncached();
+    mutable QMutex mCacheMutex;
+    QString mMpvBinaryCache;
+    QString mFfmpegBinaryCache;
+    bool mVideoPlaybackCache = false;
+    bool mJxlAnimationCache = false;
+    int mThumbnailCacheLimitCache = 512;
     QSettings *settingsConf, *stateConf, *themeConf;
     QDir *mTmpDir, *mThumbCacheDir, *mConfDir;
     ColorScheme mColorScheme;

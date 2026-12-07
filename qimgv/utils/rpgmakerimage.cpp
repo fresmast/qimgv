@@ -1,6 +1,7 @@
 #include "rpgmakerimage.h"
 
 #include "settings.h"
+#include "virtualfs.h"
 
 #include <QBuffer>
 #include <QDebug>
@@ -111,7 +112,7 @@ QImage RpgMakerImage::decodeEncryptedData(const QByteArray &data, const QString 
     // JPEG/WebP payloads require the project key from System.json or from
     // rpg_core.js. Archive entries have no directory to search, so they are
     // limited to the PNG header recovery above.
-    if(name.contains(QLatin1Char('!'))) {
+    if(VirtualFs::isVirtual(name)) {
         qWarning() << "RpgMakerImage: no valid encryption key for" << name;
         return QImage();
     }

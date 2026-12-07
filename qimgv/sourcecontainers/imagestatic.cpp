@@ -1,5 +1,6 @@
 #include "imagestatic.h"
 #include "utils/encryptedimage.h"
+#include "utils/imagedecoders.h"
 #include "utils/virtualfs.h"
 
 #include <QBuffer>
@@ -76,6 +77,23 @@ void ImageStatic::loadGeneric() {
         r.setAllocationLimit(settings->memoryAllocationLimit());
 #endif
         r.read(tmp);
+    }
+    // AVIF / JPEG XL: no Qt plugin in this build, decode them here. This runs
+    // before the container sniffing below so a valid AVIF is not re-read.
+    if(tmp->isNull()) {
+        QString extraFormat = mDocInfo->format();
+        if(!ImageDecoders::isSupportedFormat(extraFormat)) {
+            const QByteArray head = virtualPath ? fileData.left(128)
+                                                : VirtualFs::readHead(mPath, 128);
+            extraFormat = ImageDecoders::detectFormat(head);
+        }
+        if(ImageDecoders::isSupportedFormat(extraFormat)) {
+            delete tmp;
+            if(virtualPath)
+                tmp = new QImage(ImageDecoders::decodeData(fileData, extraFormat));
+            else
+                tmp = new QImage(ImageDecoders::decodeFile(mPath, extraFormat));
+        }
     }
     // The extension can lie: some games ship encrypted ".png_" or ".gax"
     // images named ".png". Qt cannot decode those, so give the container

@@ -26,6 +26,8 @@ option(VIDEO_SUPPORT "Enable video support" ON)
 option(OPENCV_SUPPORT "Enable HQ scaling via OpenCV" ON)
 option(KDE_SUPPORT "Support blur when using KDE" OFF)
 option(USE_QT5 "Build with Qt5 if available" ON)
+option(AVIF_SUPPORT "Decode AVIF images via libavif (Qt5 has no AVIF plugin)" ON)
+option(JXL_SUPPORT "Decode JPEG XL images via libjxl (Qt5 has no JXL plugin)" ON)
 
 if(UNIX AND NOT APPLE)
     set(QT_EXTERN_PATH "" CACHE STRING "Tell compile external QT path, example: (/opt/Qt/6.2.0/gcc_64)")
@@ -60,6 +62,7 @@ else()
 endif()
 
 find_package(ZLIB REQUIRED)
+find_package(LibLZMA REQUIRED)
 
 if(EXIV2)
     find_package(PkgConfig REQUIRED)
@@ -73,6 +76,29 @@ endif()
 if(OPENCV_SUPPORT)
     find_package(PkgConfig REQUIRED)
     find_package(OpenCV REQUIRED core imgproc)
+endif()
+
+# Image formats Qt5 cannot decode by itself.
+# These are optional: when the library is missing the format stays unsupported
+# instead of breaking the build.
+if(AVIF_SUPPORT)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(AVIF IMPORTED_TARGET libavif)
+    if(AVIF_FOUND)
+        message(STATUS "libavif: " ${AVIF_VERSION})
+    else()
+        message(STATUS "libavif not found - AVIF decoding disabled")
+    endif()
+endif()
+
+if(JXL_SUPPORT)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(JXL IMPORTED_TARGET libjxl)
+    if(JXL_FOUND)
+        message(STATUS "libjxl: " ${JXL_VERSION})
+    else()
+        message(STATUS "libjxl not found - JPEG XL decoding disabled")
+    endif()
 endif()
 
 ##############################################################

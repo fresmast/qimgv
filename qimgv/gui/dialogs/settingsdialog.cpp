@@ -1,6 +1,8 @@
 #include "settingsdialog.h"
 #include "ui_settingsdialog.h"
 
+#include "components/cache/thumbnailcache.h"
+
 SettingsDialog::SettingsDialog(QWidget *parent) :
     QDialog(parent),
     ui(new Ui::SettingsDialog)
@@ -67,6 +69,11 @@ SettingsDialog::SettingsDialog(QWidget *parent) :
     ui->blurBackgroundCheckBox->setEnabled(false);
 #endif
 
+    connect(ui->useThumbnailCacheCheckBox, &QCheckBox::toggled, [this](bool enabled) {
+        ui->thumbnailCacheLimitSpinBox->setEnabled(enabled);
+        ui->thumbnailCacheLimitLabel->setEnabled(enabled);
+    });
+
 #ifndef USE_MPV
     ui->videoPlaybackGroup->setEnabled(false);
     //ui->novideoInfoLabel->setHidden(false);
@@ -85,7 +92,9 @@ SettingsDialog::SettingsDialog(QWidget *parent) :
     ui->memoryLimitLabel->setEnabled(false);
 #endif
 
-    if(!settings->supportedFormats().contains("jxl"))
+    // animated JXL needs the Qt image plugin; the libjxl fallback decodes a
+    // single frame only, so the option makes no sense there.
+    if(!QImageReader::supportedImageFormats().contains("jxl"))
         ui->animatedJxlCheckBox->hide();
 
     setupSidebar();
@@ -181,6 +190,9 @@ void SettingsDialog::readSettings() {
     ui->enableSmoothScrollCheckBox->setChecked(settings->enableSmoothScroll());
     ui->usePreloaderCheckBox->setChecked(settings->usePreloader());
     ui->useThumbnailCacheCheckBox->setChecked(settings->useThumbnailCache());
+    ui->thumbnailCacheLimitSpinBox->setValue(settings->thumbnailCacheLimitMB());
+    ui->thumbnailCacheLimitSpinBox->setEnabled(settings->useThumbnailCache());
+    ui->thumbnailCacheLimitLabel->setEnabled(settings->useThumbnailCache());
     ui->smoothUpscalingCheckBox->setChecked(settings->smoothUpscaling());
     ui->expandImageCheckBox->setChecked(settings->expandImage());
     ui->expandImagesGroupContents->setEnabled(settings->expandImage());
@@ -241,7 +253,7 @@ void SettingsDialog::readSettings() {
     else
         ui->folderEndSwitchFolder->setChecked(true);
 
-    ui->mpvLineEdit->setText(settings->mpvBinary());
+    ui->mpvLineEdit->setText(settings->mpvDirectory());
 
     ui->zoomStepSlider->setValue(static_cast<int>(settings->zoomStep() * 100.f));
     onZoomStepSliderChanged(ui->zoomStepSlider->value());
@@ -328,7 +340,15 @@ void SettingsDialog::saveSettings() {
     settings->setShowHiddenFiles(ui->showHiddenFilesCheckBox->isChecked());
     settings->setEnableSmoothScroll(ui->enableSmoothScrollCheckBox->isChecked());
     settings->setUsePreloader(ui->usePreloaderCheckBox->isChecked());
+    const int previousCacheLimit = settings->thumbnailCacheLimitMB();
+    const bool cacheWasDisabled = !settings->useThumbnailCache();
     settings->setUseThumbnailCache(ui->useThumbnailCacheCheckBox->isChecked());
+    settings->setThumbnailCacheLimitMB(ui->thumbnailCacheLimitSpinBox->value());
+    if(settings->useThumbnailCache()
+            && (cacheWasDisabled || previousCacheLimit != settings->thumbnailCacheLimitMB())) {
+        // apply the new size limit in the background, never block the dialog
+        ThumbnailCache::requestCleanup();
+    }
     settings->setSmoothUpscaling(ui->smoothUpscalingCheckBox->isChecked());
     settings->setExpandImage(ui->expandImageCheckBox->isChecked());
     settings->setSmoothAnimatedImages(ui->smoothAnimatedImagesCheckBox->isChecked());
@@ -376,7 +396,7 @@ void SettingsDialog::saveSettings() {
     else
         settings->setFolderEndAction(FOLDER_END_GOTO_ADJACENT);
 
-    settings->setMpvBinary(ui->mpvLineEdit->text());
+    settings->setMpvDirectory(ui->mpvLineEdit->text());
     settings->setScalingFilter(static_cast<ScalingFilter>(ui->scalingQualityComboBox->currentIndex()));
     settings->setImageScrolling(static_cast<ImageScrolling>(ui->imageScrollingComboBox->currentIndex()));
     settings->setShowSaveOverlay(ui->saveOverlayCheckBox->isChecked());
@@ -635,14 +655,15 @@ void SettingsDialog::resetZoomLevels() {
     ui->zoomLevels->setText(settings->defaultZoomLevels());
 }
 //------------------------------------------------------------------------------
-void SettingsDialog::selectMpvPath() {
+void SettingsDialog::selectMpvDirectory() {
     QFileDialog dialog;
-    QString file;
-    file = dialog.getOpenFileName(this, tr("Navigate to mpv binary"), "", "mpv*");
-    if(!file.isEmpty()) {
-        ui->mpvLineEdit->setText(file);
+    const QString dir = dialog.getExistingDirectory(this, tr("Select the folder that contains mpv"));
+    if(!dir.isEmpty()) {
+        ui->mpvLineEdit->setText(QDir::toNativeSeparators(dir));
     }
 }
+
+
 //------------------------------------------------------------------------------
 void SettingsDialog::onExpandLimitSliderChanged(int value) {
     if(value == 0)

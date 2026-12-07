@@ -506,10 +506,39 @@ void MW::closeEvent(QCloseEvent *event) {
     actionManager->invokeAction("exit");
 }
 
-void MW::dragEnterEvent(QDragEnterEvent *e) {
-    if(e->mimeData()->hasUrls()) {
-        e->acceptProposedAction();
+namespace {
+
+// Files and folders dropped from outside are opened, never copied into the
+// current folder. Windows/OLE has no "open" drop effect: Copy shows a "+" badge
+// and Explorer's "copy" tooltip, Move could make Explorer delete the source
+// file. Link is the only effect that neither claims a copy nor touches the
+// dropped file, so that is what such a drag is advertised as. Nothing else is
+// shown on purpose: the link cursor is the whole feedback.
+void applyDropAction(QDropEvent *event) {
+    if(event->source()) {
+        // drags that started inside qimgv keep their own copy/move semantics
+        event->acceptProposedAction();
+        return;
     }
+    if(event->possibleActions() & Qt::LinkAction)
+        event->setDropAction(Qt::LinkAction);
+    event->accept();
+}
+
+} // namespace
+
+void MW::dragEnterEvent(QDragEnterEvent *e) {
+    if(!e->mimeData()->hasUrls())
+        return;
+    applyDropAction(e);
+}
+
+void MW::dragMoveEvent(QDragMoveEvent *e) {
+    // the effect has to be repeated while the cursor moves, otherwise windows
+    // falls back to the action proposed by the drag source
+    if(!e->mimeData()->hasUrls())
+        return;
+    applyDropAction(e);
 }
 
 void MW::dropEvent(QDropEvent *event) {

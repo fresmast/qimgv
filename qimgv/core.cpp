@@ -134,6 +134,9 @@ void Core::connectComponents() {
     connect(&folderViewPresenter, &DirectoryPresenter::droppedInto,
             this, qOverload<QList<QString>,QString>(&Core::movePathsTo));
 
+    connect(&folderViewPresenter, &DirectoryPresenter::droppedInExternally,
+            this, &Core::onDroppedInExternally);
+
     connect(scriptManager, &ScriptManager::error, mw, &MW::showError);
 
     connect(mw, &MW::opened,                this, &Core::loadPath);
@@ -618,6 +621,17 @@ void Core::onDropIn(const QMimeData *mimeData, QObject* source) {
             pathList.append(urlList.at(i).toLocalFile());
         // try to open first file in the list
         loadPath(pathList.first());
+    }
+}
+
+// files / folders dropped from other applications (explorer, desktop, ...)
+// are opened, not copied or moved into the current directory
+void Core::onDroppedInExternally(QList<QString> paths) {
+    for(const QString &path : paths) {
+        if(path.isEmpty())
+            continue;
+        loadPath(path);
+        return;
     }
 }
 
@@ -1277,7 +1291,8 @@ bool Core::loadPath(QString path) {
     path = QDir::fromNativeSeparators(path);
     // Opening an archive shows its contents as if it was a folder; archives
     // stored inside an archive work the same way.
-    if(!path.endsWith('!') && VirtualFs::isArchivePath(path))
+    if(!path.endsWith('!') && VirtualFs::isArchivePath(path)
+            && (path.contains('!') || QFileInfo(path).isFile()))
         path += QLatin1Char('!');
 
     stopSlideshow();
@@ -1308,6 +1323,7 @@ bool Core::loadPath(QString path) {
     if(!state.delayModel && !setDirectory(state.directoryPath))
         return false;
 
+
     // load file / folderview
     if(!VirtualFs::isDirectory(path)) {
         const QString absPath = virtualPath ? path : QFileInfo(path).absoluteFilePath();
@@ -1320,7 +1336,12 @@ bool Core::loadPath(QString path) {
             QMimeType type = virtualPath
                     ? db.mimeTypeForData(VirtualFs::readHead(absPath, 16384))
                     : db.mimeTypeForFile(absPath);
-            if(types.contains(type.name()) || EncryptedImage::isSupportedFormat(VirtualFs::suffix(absPath))) {
+            // The suffix check covers containers and the formats only our own
+            // decoders know about (AVIF / JPEG XL), whose mime type may be
+            // missing from the mime database.
+            if(types.contains(type.name())
+                    || EncryptedImage::isSupportedFormat(VirtualFs::suffix(absPath))
+                    || settings->supportedFormats().contains(VirtualFs::suffix(absPath).toUtf8())) {
                 if(model->forceInsert(absPath)) {
                     index = model->indexOfFile(absPath);
                 }
@@ -1429,6 +1450,7 @@ void Core::prevDirectory(bool selectLast) {
 void Core::prevDirectory() {
     prevDirectory(false);
 }
+
 
 void Core::nextImage() {
     if(mw->currentViewMode() == MODE_FOLDERVIEW || (model->isEmpty() && folderEndAction != FOLDER_END_GOTO_ADJACENT))
@@ -1588,7 +1610,15 @@ void Core::guiSetImage(std::shared_ptr<Image> img) {
         // workaround for mpv. If we play video while mainwindow is hidden we get black screen.
         // affects only initial startup (e.g. we open webm from file manager)
         showGui();
-        mw->showVideo(video->filePath());
+        // Videos inside archives are extracted to a temporary file first: mpv
+        // needs a real file name. Real paths are passed through unchanged.
+        QString error;
+        const QString playPath = VirtualFs::materialize(video->filePath(), &error);
+        if(playPath.isEmpty()) {
+            mw->showMessage(tr("Could not read video from archive: ") + error);
+            return;
+        }
+        mw->showVideo(playPath);
     }
     img->isEdited() ? mw->showSaveOverlay() : mw->hideSaveOverlay();
     mw->setExifInfo(img->getExifTags());

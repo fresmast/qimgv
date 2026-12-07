@@ -156,6 +156,7 @@ private slots:
     void onDraggedOut();
     void onDraggedOut(QList<QString> paths);
     void onDropIn(const QMimeData *mimeData, QObject* source);
+    void onDroppedInExternally(QList<QString> paths);
     void toggleShuffle();
     void onModelLoaded();
     void outputError(const FileOpResult &error) const;

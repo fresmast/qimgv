@@ -2,6 +2,9 @@
 
 Thumbnailer::Thumbnailer() {
     cache = new ThumbnailCache();
+    // Trim the on-disk thumbnail cache once per start (in the background).
+    if(settings->useThumbnailCache())
+        ThumbnailCache::requestCleanup();
     pool = new QThreadPool(this);
     int threads = settings->thumbnailerThreadCount();
     int globalThreads = QThreadPool::globalInstance()->maxThreadCount();

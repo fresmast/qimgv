@@ -1,5 +1,6 @@
 #include "thumbnailerrunnable.h"
 #include "utils/encryptedimage.h"
+#include "utils/imagedecoders.h"
 #include "utils/virtualfs.h"
 
 #include <QBuffer>
@@ -53,6 +54,9 @@ std::shared_ptr<Thumbnail> ThumbnailerRunnable::generate(ThumbnailCache* cache, 
         image.reset(pair.first);
         QSize originalSize = pair.second;
 
+        if(!image || image->isNull())
+            return std::shared_ptr<Thumbnail>(new Thumbnail(imgInfo.fileName(), "", size, nullptr));
+
         image = ImageLib::exifRotated(std::move(image), imgInfo.exifOrientation());
 
         // put in image info
@@ -72,7 +76,7 @@ std::shared_ptr<Thumbnail> ThumbnailerRunnable::generate(ThumbnailCache* cache, 
                 cache->saveThumbnail(image.get(), thumbnailId);
         }
     }
-    auto && tmpPixmap = new QPixmap(image->size());
+    auto && tmpPixmap = new QPixmap();
     *tmpPixmap = QPixmap::fromImage(*image);
     tmpPixmap->setDevicePixelRatio(qApp->devicePixelRatio());
 
@@ -184,6 +188,21 @@ std::pair<QImage*, QSize> ThumbnailerRunnable::createThumbnail(QString path, con
     if(manualResize) { // manual resize & crop. slower but should just work
         QImage *fullSize = new QImage();
         reader->read(fullSize);
+        // AVIF / JPEG XL have no Qt plugin here; the fallback decoder reads the
+        // whole entry (or file) and the result is scaled below as usual.
+        if(fullSize->isNull()) {
+            QString extraFormat = formatString;
+            if(!ImageDecoders::isSupportedFormat(extraFormat)) {
+                extraFormat = ImageDecoders::detectFormat(
+                            virtualPath ? fileData.left(128) : VirtualFs::readHead(path, 128));
+            }
+            if(ImageDecoders::isSupportedFormat(extraFormat)) {
+                delete fullSize;
+                fullSize = new QImage(virtualPath
+                                      ? ImageDecoders::decodeData(fileData, extraFormat)
+                                      : ImageDecoders::decodeFile(path, extraFormat));
+            }
+        }
         if(fullSize->isNull() && !virtualPath) {
             // The extension can lie: retry containers disguised as png.
             const QString containerFormat = EncryptedImage::detectFormat(path);
@@ -219,30 +238,64 @@ std::pair<QImage*, QSize> ThumbnailerRunnable::createThumbnail(QString path, con
 }
 
 std::pair<QImage*, QSize> ThumbnailerRunnable::createVideoThumbnail(QString path, int size, bool squared) {
-    // Videos can not live inside a zip container (they are not listed), but
-    // guard anyway: mpv needs a real file.
-    if(VirtualFs::isVirtual(path))
+    // mpv only accepts a real file name, so archive entries are extracted to
+    // the cache directory first (VirtualFs keeps those files around for a
+    // while and trims them itself).
+    QString videoPath = path;
+    if(VirtualFs::isVirtual(path)) {
+        videoPath = VirtualFs::materialize(path);
+        if(videoPath.isEmpty())
+            return std::make_pair(new QImage(), QSize());
+    }
+    const QString mpvPath = settings->mpvBinary();
+    const QString ffmpegPath = settings->ffmpegBinary();
+    if(mpvPath.isEmpty() && ffmpegPath.isEmpty())
         return std::make_pair(new QImage(), QSize());
-    QFileInfo fi(path);
+
+    QFileInfo fi(videoPath);
     QImageReader reader;
-    QString tmpFilePath = settings->tmpDir() + fi.fileName() + ".png";
+    // Unique per source: thumbnail threads run in parallel and a shared name
+    // (same file name in two folders) would make them read each other's frame.
+    const QString tempId = QString(QCryptographicHash::hash(path.toUtf8(), QCryptographicHash::Md5).toHex());
+    QString tmpFilePath = settings->tmpDir() + "video_" + tempId + ".png";
+    QFile::remove(tmpFilePath);
     QString tmpFilePathEsc = tmpFilePath;
     tmpFilePathEsc.replace("%", "%%");
     QProcess process;
     process.setProcessChannelMode(QProcess::MergedChannels);
-    process.start(settings->mpvBinary(),
-                  QStringList() << "--start=30%"
-                                << "--frames=1"
-                                << "--aid=no"
-                                << "--sid=no"
-                                << "--no-config"
-                                << "--load-scripts=no"
-                                << "--no-terminal"
-                                << "--o=" + tmpFilePathEsc
-                                << path
-                  );
-    process.waitForFinished(8000);
+    if(!mpvPath.isEmpty()) {
+        process.start(mpvPath,
+                      QStringList() << "--start=30%"
+                                    << "--frames=1"
+                                    << "--aid=no"
+                                    << "--sid=no"
+                                    << "--no-config"
+                                    << "--load-scripts=no"
+                                    << "--no-terminal"
+                                    << "--o=" + tmpFilePathEsc
+                                    << videoPath
+                      );
+        process.waitForFinished(15000);
+    } else {
+        // No mpv: ffmpeg can still grab a frame. It cannot seek to a
+        // percentage, so take a frame one second in and retry from the start
+        // for clips that are shorter than that.
+        for(const int seek : {1, 0}) {
+            process.start(ffmpegPath, QStringList() << "-nostdin" << "-loglevel" << "error"
+                                                   << "-y" << "-ss" << QString::number(seek)
+                                                   << "-i" << videoPath
+                                                   << "-frames:v" << "1" << "-an" << tmpFilePath);
+            process.waitForFinished(15000);
+            if(QFileInfo(tmpFilePath).size() > 0)
+                break;
+        }
+    }
     process.close();
+
+    // The grabber failed (unsupported codec, broken file, ...): report an empty
+    // thumbnail instead of feeding a broken PNG to the reader.
+    if(QFileInfo(tmpFilePath).size() <= 0)
+        return std::make_pair(new QImage(), QSize());
 
     reader.setFileName(tmpFilePath);
     reader.setFormat("png");
@@ -261,6 +314,7 @@ std::pair<QImage*, QSize> ThumbnailerRunnable::createVideoThumbnail(QString path
     }
     QSize originalSize = reader.size();
     result = new QImage(reader.read());
+
 
     // force reader to close file so it can be deleted later
     reader.setFileName("");

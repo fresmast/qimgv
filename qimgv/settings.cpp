@@ -1,5 +1,6 @@
 #include "settings.h"
 #include "utils/encryptedimage.h"
+#include "utils/imagedecoders.h"
 
 Settings *settings = nullptr;
 
@@ -34,6 +35,7 @@ Settings *Settings::getInstance() {
         settings = new Settings();
         settings->setupCache();
         settings->loadTheme();
+        settings->cacheThreadSafeValues();
     }
     return settings;
 }
@@ -288,26 +290,70 @@ void Settings::fillVideoFormats() {
     mVideoFormatsMap.insert("video/x-flv",      "flv");
 }
 //------------------------------------------------------------------------------
-QString Settings::mpvBinary() {
-    QString mpvPath = settings->settingsConf->value("mpvBinary", "").toString();
-    if(!QFile::exists(mpvPath)) {
-    #ifdef _WIN32
-        mpvPath = QCoreApplication::applicationDirPath() + "/mpv.exe";
-    #elif defined __linux__
-        mpvPath = "/usr/bin/mpv";
-    #elif defined __FreeBSD__
-        mpvPath = "/usr/local/bin/mpv";
-    #endif
-        if(!QFile::exists(mpvPath))
-            mpvPath = "";
+// Folder the user pointed at in the preferences. The old "mpvBinary" key held a
+// full path to mpv.exe, its folder is still honoured.
+QString Settings::mpvDirectory() {
+    QString dir = settings->settingsConf->value("mpvDir", "").toString();
+    if(dir.isEmpty()) {
+        const QString legacy = settings->settingsConf->value("mpvBinary", "").toString();
+        if(!legacy.isEmpty())
+            dir = QFileInfo(legacy).absolutePath();
     }
-    return mpvPath;
+    return dir;
 }
 
-void Settings::setMpvBinary(QString path) {
-    if(QFile::exists(path)) {
-        settings->settingsConf->setValue("mpvBinary", path);
+void Settings::setMpvDirectory(QString path) {
+    settings->settingsConf->setValue("mpvDir", path);
+    cacheThreadSafeValues();
+}
+
+void Settings::cacheThreadSafeValues() {
+#ifdef USE_MPV
+    const bool playback = settings->settingsConf->value("videoPlayback", true).toBool();
+#else
+    const bool playback = false;
+#endif
+    const bool jxlAnimation = settings->settingsConf->value("jxlAnimation", false).toBool();
+    const int cacheLimit = settings->settingsConf->value("thumbnailCacheLimitMB", 512).toInt();
+    // mpvBinary() reads QSettings through mpvDirectory(), keep that on this
+    // (GUI) thread and only publish the result.
+    const QString mpv = mpvBinaryUncached();
+    QString ffmpeg = QStandardPaths::findExecutable("ffmpeg");
+    if(ffmpeg.isEmpty())
+        ffmpeg = QStandardPaths::findExecutable("ffmpeg.exe");
+    QMutexLocker locker(&mCacheMutex);
+    mVideoPlaybackCache = playback;
+    mJxlAnimationCache = jxlAnimation;
+    mThumbnailCacheLimitCache = cacheLimit;
+    mMpvBinaryCache = mpv;
+    mFfmpegBinaryCache = ffmpeg;
+}
+
+QString Settings::mpvBinaryUncached() {
+    const QString dir = mpvDirectory();
+    if(!dir.isEmpty()) {
+        for(const QString &name : QStringList() << "mpv.exe" << "mpv") {
+            const QString candidate = dir + "/" + name;
+            if(QFile::exists(candidate))
+                return candidate;
+        }
+        return QString();
     }
+    QString found = QStandardPaths::findExecutable("mpv");
+    if(found.isEmpty())
+        found = QStandardPaths::findExecutable("mpv.exe");
+    return found;
+}
+
+// Empty setting -> whatever "mpv" resolves to in PATH (cached, see above).
+QString Settings::mpvBinary() {
+    QMutexLocker locker(&mCacheMutex);
+    return mMpvBinaryCache;
+}
+
+QString Settings::ffmpegBinary() {
+    QMutexLocker locker(&mCacheMutex);
+    return mFfmpegBinaryCache;
 }
 //------------------------------------------------------------------------------
 QList<QByteArray> Settings::supportedFormats() {
@@ -315,6 +361,13 @@ QList<QByteArray> Settings::supportedFormats() {
     if(!formats.contains("jfif"))
         formats << "jfif";
     for(const QString &format : EncryptedImage::supportedFormats()) {
+        const QByteArray extension = format.toUtf8();
+        if(!formats.contains(extension))
+            formats << extension;
+    }
+    // AVIF / JPEG XL are not in Qt5: added by our own decoders, but only when
+    // Qt cannot handle them (a Qt with the plugin keeps priority).
+    for(const QString &format : ImageDecoders::extraFormats()) {
         const QByteArray extension = format.toUtf8();
         if(!formats.contains(extension))
             formats << extension;
@@ -352,6 +405,11 @@ QString Settings::supportedFormatsRegex() {
 QStringList Settings::supportedMimeTypes() {
     QStringList filters;
     QList<QByteArray> mimeTypes = QImageReader::supportedMimeTypes();
+    for(const QString &format : ImageDecoders::extraFormats()) {
+        const QByteArray mime = "image/" + format.toUtf8();
+        if(!mimeTypes.contains(mime))
+            mimeTypes << mime;
+    }
     if(videoPlayback())
         mimeTypes << mVideoFormatsMap.keys();
     for(int i = 0; i < mimeTypes.count(); i++) {
@@ -361,15 +419,13 @@ QStringList Settings::supportedMimeTypes() {
 }
 //------------------------------------------------------------------------------
 bool Settings::videoPlayback() {
-#ifdef USE_MPV
-    return settings->settingsConf->value("videoPlayback", true).toBool();
-#else
-    return false;
-#endif
+    QMutexLocker locker(&mCacheMutex);
+    return mVideoPlaybackCache;
 }
 
 void Settings::setVideoPlayback(bool mode) {
     settings->settingsConf->setValue("videoPlayback", mode);
+    cacheThreadSafeValues();
 }
 //------------------------------------------------------------------------------
 bool Settings::useSystemColorScheme() {
@@ -736,6 +792,17 @@ void Settings::setUseThumbnailCache(bool mode) {
     settings->settingsConf->setValue("thumbnailCache", mode);
 }
 //------------------------------------------------------------------------------
+int Settings::thumbnailCacheLimitMB() {
+    // 0 = unlimited; cached because the cleanup runs on a worker thread
+    QMutexLocker locker(&mCacheMutex);
+    return mThumbnailCacheLimitCache;
+}
+
+void Settings::setThumbnailCacheLimitMB(int mb) {
+    settings->settingsConf->setValue("thumbnailCacheLimitMB", qMax(0, mb));
+    cacheThreadSafeValues();
+}
+//------------------------------------------------------------------------------
 QStringList Settings::savedPaths() {
     return settings->stateConf->value("savedPaths", QDir::homePath()).toStringList();
 }
@@ -1083,11 +1150,13 @@ void Settings::setLastPrinter(QString name) {
 }
 //------------------------------------------------------------------------------
 bool Settings::jxlAnimation() {
-    return settings->settingsConf->value("jxlAnimation", false).toBool();
+    QMutexLocker locker(&mCacheMutex);
+    return mJxlAnimationCache;
 }
 
 void Settings::setJxlAnimation(bool mode) {
     settings->settingsConf->setValue("jxlAnimation", mode);
+    cacheThreadSafeValues();
 }
 //------------------------------------------------------------------------------
 bool Settings::autoResizeWindow() {

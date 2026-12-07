@@ -104,6 +104,7 @@ private:
     void restoreFilesystemTree();
     // Model swaps reset the header, so the "name only" layout is re-applied.
     void setupFilesystemTree();
+    void setupArchiveTree();
 
     Ui::FolderView *ui;
     FileSystemModelCustom *dirModel;

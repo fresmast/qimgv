@@ -58,6 +58,14 @@ bool stat(const QString &path, Entry &entry);
 
 // Whole (decompressed) contents of a file, virtual or real.
 QByteArray readAll(const QString &path);
+
+// Copies the contents of an archive entry into a real file and returns its
+// path, so programs that only accept a file name (mpv) can use it. Real paths
+// are returned unchanged. The same entry always maps to the same file, so
+// navigating back and forth does not extract twice. Returns an empty string on
+// failure (error gets a short message then). Old extracts are trimmed
+// automatically, nothing has to be cleaned up by the caller.
+QString materialize(const QString &path, QString *error = nullptr);
 // First maxBytes of a file; avoids decompressing more than necessary.
 QByteArray readHead(const QString &path, int maxBytes);
 

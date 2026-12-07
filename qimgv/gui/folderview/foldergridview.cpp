@@ -39,10 +39,16 @@ void FolderGridView::dropEvent(QDropEvent *event) {
 }
 
 void FolderGridView::dragEnterEvent(QDragEnterEvent *event) {
+    // like the main window: a drag from outside opens the dropped item, so it
+    // is advertised as a link instead of a copy (see MW::dragEnterEvent)
+    if(!event->source() && (event->possibleActions() & Qt::LinkAction))
+        event->setDropAction(Qt::LinkAction);
     event->accept();
 }
 
 void FolderGridView::dragMoveEvent(QDragMoveEvent *event) {
+    if(!event->source() && (event->possibleActions() & Qt::LinkAction))
+        event->setDropAction(Qt::LinkAction);
     event->accept();
     ThumbnailWidget *item = dynamic_cast<ThumbnailWidget*>(itemAt(event->pos()));
     int index = -1;

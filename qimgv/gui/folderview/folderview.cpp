@@ -362,6 +362,9 @@ void FolderView::refreshArchiveTree(const QString &path) {
 
     if(archiveTreeRoot != rootPath) {
         archiveTreeRoot = rootPath;
+        // clearing the model drops the column layout and makes the tree ask for
+        // a much smaller size, which squeezes the places panel - keep both
+        const QList<int> splitterSizes = ui->splitter->sizes();
         archiveModel->clear();
         archiveModel->setHorizontalHeaderLabels({tr("Name")});
 
@@ -375,6 +378,9 @@ void FolderView::refreshArchiveTree(const QString &path) {
         fillArchiveDir(rootItem, topArchive, QString(), 0);
 
         ui->dirTreeView->setModel(archiveModel);
+        setupArchiveTree();
+        if(splitterSizes.size() == ui->splitter->sizes().size())
+            ui->splitter->setSizes(splitterSizes);
     }
 
     QString nodePath = path;
@@ -457,6 +463,15 @@ void FolderView::setupFilesystemTree() {
     header->hideSection(1); // size
     header->hideSection(2); // type
     header->hideSection(3); // mod date
+    header->setSectionResizeMode(0, QHeaderView::Stretch);
+}
+
+// The archive model is cleared whenever a different archive is opened, which
+// resets the column back to a default 100px "interactive" width. The header is
+// hidden here, so it has to be stretched again or names end up truncated.
+void FolderView::setupArchiveTree() {
+    QHeaderView *header = ui->dirTreeView->header();
+    header->setStretchLastSection(false);
     header->setSectionResizeMode(0, QHeaderView::Stretch);
 }
 

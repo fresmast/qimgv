@@ -1,5 +1,8 @@
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QFileInfo>
+#include <QInputDialog>
+#include <QLineEdit>
 #include <QStyleFactory>
 #include <QEvent>
 
@@ -8,6 +11,7 @@
 #include "components/actionmanager/actionmanager.h"
 #include "utils/inputmap.h"
 #include "utils/actions.h"
+#include "utils/archive.h"
 #include "utils/cmdoptionsrunner.h"
 #include "sharedresources.h"
 #include "proxystyle.h"
@@ -114,6 +118,25 @@ int main(int argc, char *argv[]) {
     shrRes = SharedResources::getInstance();
 
     atexit(saveSettings);
+
+    // Encrypted archives ask for a password through this callback. It may be
+    // invoked from a worker thread, Archive::requestPassword takes care of
+    // bouncing the dialog to the GUI thread.
+    Archive::setPasswordProvider([](const QString &archivePath, const QString &hint) -> QString {
+        QString label = QCoreApplication::translate("Archive",
+                          "Enter the password for archive:\n%1")
+                            .arg(QFileInfo(archivePath).fileName());
+        if(!hint.isEmpty())
+            label += QLatin1Char('\n') + hint;
+        bool ok = false;
+        const QString password = QInputDialog::getText(nullptr,
+                                                       QCoreApplication::translate("Archive", "Password required"),
+                                                       label,
+                                                       QLineEdit::Password,
+                                                       QString(),
+                                                       &ok);
+        return ok ? password : QString();
+    });
 
 // parse args ------------------------------------------------------------------
     QCommandLineParser parser;

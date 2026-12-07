@@ -43,6 +43,7 @@ signals:
     void fileActivated(QString filePath);
     void draggedOut(QList<QString>);
     void droppedInto(QList<QString>, QString);
+    void droppedInExternally(QList<QString>);
 
 public slots:
     void disconnectView();

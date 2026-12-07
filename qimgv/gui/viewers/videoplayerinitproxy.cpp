@@ -1,5 +1,11 @@
 #include "videoplayerinitproxy.h"
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
+#include <QDir>
+
 #ifdef _QIMGV_PLAYER_PLUGIN
     #define QIMGV_PLAYER_PLUGIN _QIMGV_PLAYER_PLUGIN
 #else
@@ -48,6 +54,18 @@ inline bool VideoPlayerInitProxy::initPlayer() {
 #endif
     if(player)
         return true;
+
+#ifdef _WIN32
+    // player_mpv.dll links against libmpv-2.dll. That one comes from the mpv
+    // installation the user configured (or from PATH next to mpv.exe), so put
+    // its folder on the DLL search path before the plugin is loaded.
+    const QString mpvPath = settings->mpvBinary();
+    if(!mpvPath.isEmpty()) {
+        const QString mpvDir = QFileInfo(mpvPath).absolutePath();
+        if(QFileInfo(mpvDir).isDir())
+            SetDllDirectoryW(reinterpret_cast<LPCWSTR>(QDir::toNativeSeparators(mpvDir).utf16()));
+    }
+#endif
 
     QFileInfo pluginFile;
     for(auto dir : libDirs) {
@@ -200,9 +218,16 @@ void VideoPlayerInitProxy::show() {
         errorLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
         errorLabel->setAlignment(Qt::AlignHCenter | Qt::AlignVCenter);
         //errorLabel->setAlignment(Qt::AlignVCenter);
-        QString errString = "Could not load " + libFile + " from:";
-        for(auto path : libDirs)
-            errString.append("\n" + path + "/");
+        errorLabel->setWordWrap(true);
+        QString errString;
+        if(settings->mpvBinary().isEmpty()) {
+            errString = tr("Video playback needs mpv.\n"
+                           "Set the mpv folder in Preferences (P).");
+        } else {
+            errString = "Could not load " + libFile + " from:";
+            for(auto path : libDirs)
+                errString.append("\n" + path + "/");
+        }
         errorLabel->setText(errString);
         layout.addWidget(errorLabel);
     }

@@ -1,5 +1,6 @@
 #include "documentinfo.h"
 #include "utils/encryptedimage.h"
+#include "utils/imagedecoders.h"
 #include "utils/virtualfs.h"
 
 #include <QBuffer>
@@ -94,11 +95,17 @@ void DocumentInfo::detectFormat() {
         mDocumentType = DocumentType::STATIC;
         return;
     }
+    const QList<QByteArray> qtFormats = QImageReader::supportedImageFormats();
+    const bool qtHandlesAvif = qtFormats.contains("avif");
+    const bool qtHandlesJxl = qtFormats.contains("jxl");
     QMimeDatabase mimeDb;
-    if(VirtualFs::isVirtual(mPath))
-        mMimeType = mimeDb.mimeTypeForData(VirtualFs::readHead(mPath, 16384));
-    else
+    QByteArray head;
+    if(VirtualFs::isVirtual(mPath)) {
+        head = VirtualFs::readHead(mPath, 16384);
+        mMimeType = mimeDb.mimeTypeForData(head);
+    } else {
         mMimeType = mimeDb.mimeTypeForFile(mPath, QMimeDatabase::MatchContent);
+    }
     auto mimeName = mMimeType.name().toUtf8();
     auto suffix = suffixString.toUtf8();
     if(mimeName == "image/jpeg") {
@@ -118,27 +125,50 @@ void DocumentInfo::detectFormat() {
     } else if(mimeName == "image/webp" || (mimeName == "audio/x-riff" && suffix == "webp")) {
         mFormat = "webp";
         mDocumentType = detectAnimatedWebP() ? DocumentType::ANIMATED : DocumentType::STATIC;
+    } else if(mimeName == "image/avif") {
+        mFormat = "avif";
+        // The libavif fallback decodes a single frame. Only a real Qt plugin
+        // can play animated AVIF.
+        mDocumentType = (qtHandlesAvif && detectAnimatedAvif())
+                ? DocumentType::ANIMATED : DocumentType::STATIC;
     } else if(mimeName == "image/jxl") {
         mFormat = "jxl";
-        mDocumentType = detectAnimatedJxl() ? DocumentType::ANIMATED : DocumentType::STATIC;
+        mDocumentType = (qtHandlesJxl && detectAnimatedJxl())
+                ? DocumentType::ANIMATED : DocumentType::STATIC;
         if(mDocumentType == DocumentType::ANIMATED && !settings->jxlAnimation()) {
             mDocumentType = DocumentType::NONE;
             qDebug() << "animated jxl is off; skipping file";
         }
-    } else if(mimeName == "image/avif") {
-        mFormat = "avif";
-        mDocumentType = detectAnimatedAvif() ? DocumentType::ANIMATED : DocumentType::STATIC;
     } else if(mimeName == "image/bmp") {
         mFormat = "bmp";
         mDocumentType = DocumentType::STATIC;
     } else if(settings->videoPlayback() && settings->videoFormats().contains(mimeName)) {
-        mDocumentType = DocumentType::VIDEO;
-        mFormat = settings->videoFormats().value(mimeName);
+        // An AVIF image sequence ('avis' brand) is reported as QuickTime video
+        // by the mime database; it is still a still image we can decode.
+        const QByteArray sniff = head.isEmpty() ? VirtualFs::readHead(mPath, 64)
+                                               : head.left(64);
+        const QString imageFormat = ImageDecoders::detectFormat(sniff);
+        if(!imageFormat.isEmpty()) {
+            mFormat = imageFormat;
+            mDocumentType = DocumentType::STATIC;
+        } else {
+            mDocumentType = DocumentType::VIDEO;
+            mFormat = settings->videoFormats().value(mimeName);
+        }
     } else {
+        const QByteArray sniff = head.isEmpty() ? VirtualFs::readHead(mPath, 64)
+                                                : head.left(64);
+        // Qt5 cannot decode AVIF / JPEG XL and its mime database may not know
+        // them either: recognize the container by its magic bytes.
+        const QString extraFormat = ImageDecoders::detectFormat(sniff);
+        if(!extraFormat.isEmpty()) {
+            mFormat = extraFormat;
+            mDocumentType = DocumentType::STATIC;
+            return;
+        }
         // Extensions can lie: some games ship their encrypted images with a
         // ".png" extension. Sniff the first bytes before giving up on the file.
-        const QString containerFormat =
-            EncryptedImage::detectFormat(VirtualFs::readHead(mPath, 64));
+        const QString containerFormat = EncryptedImage::detectFormat(sniff);
         if(!containerFormat.isEmpty()) {
             mFormat = containerFormat;
             mDocumentType = DocumentType::STATIC;

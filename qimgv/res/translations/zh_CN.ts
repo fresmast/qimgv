@@ -319,6 +319,11 @@
         <source>Error: could not load image.</source>
         <translation>错误: 不能载入图片.</translation>
     </message>
+
+    <message>
+        <source>Could not read video from archive: </source>
+        <translation>无法从归档中读取视频：</translation>
+    </message>
 </context>
 <context>
     <name>CropPanel</name>
@@ -410,6 +415,7 @@
         <source>View options</source>
         <translation>查看选项</translation>
     </message>
+
 </context>
 <context>
     <name>FileReplaceDialog</name>
@@ -616,6 +622,7 @@
         <source>Fit 1:1</source>
         <translation>适应 1:1</translation>
     </message>
+
 </context>
 <context>
     <name>PrintDialog</name>
@@ -1807,8 +1814,8 @@ hr { height: 1px; border-width: 0; }
     </message>
     <message>
         <location filename="../../gui/dialogs/settingsdialog.ui" line="4540"/>
-        <source>Mpv binary:</source>
-        <translation>Mpv播放器路径:</translation>
+        <source>Mpv folder:</source>
+        <translation>mpv 文件夹：</translation>
     </message>
     <message>
         <location filename="../../gui/dialogs/settingsdialog.ui" line="4581"/>
@@ -1942,8 +1949,8 @@ hr { height: 1px; border-width: 0; }
     </message>
     <message>
         <location filename="../../gui/dialogs/settingsdialog.cpp" line="614"/>
-        <source>Navigate to mpv binary</source>
-        <translation>定位mpv文件路径</translation>
+        <source>Select the folder that contains mpv</source>
+        <translation>选择包含 mpv 的文件夹</translation>
     </message>
     <message>
         <source>Apply sorting to folders</source>
@@ -2007,6 +2014,33 @@ li.checked::marker { content: &quot;\2612&quot;; }
 &lt;p&gt;问题反馈 / 功能请求请点击&lt;a href=&quot;https://github.com/easymodo/qimgv/issues&quot;&gt;这里&lt;/a&gt;&lt;/p&gt;
 &lt;/body&gt;&lt;/html&gt;</translation>
     </message>
+
+    <message>
+        <source>Thumbnail cache size limit:</source>
+        <translation>缩略图缓存上限：</translation>
+    </message>
+    <message>
+        <source>Oldest thumbnails are deleted when the cache grows past this size. 0 means no limit.</source>
+        <translation>缓存超过此大小时会删除最旧的缩略图。0 表示不限制。</translation>
+    </message>
+    <message>
+        <source>unlimited</source>
+        <translation>无限制</translation>
+    </message>
+
+    <message>
+        <source>Folder that contains mpv.exe and libmpv-2.dll. Leave empty to use mpv from PATH.</source>
+        <translation>包含 mpv.exe 和 libmpv-2.dll 的文件夹。留空则从 PATH 里找 mpv。</translation>
+    </message>
+
+    <message>
+        <source>empty = mpv from PATH</source>
+        <translation>留空 = 从 PATH 查找</translation>
+    </message>
+
+
+
+
 </context>
 <context>
     <name>ShortcutCreatorDialog</name>
@@ -2067,6 +2101,15 @@ li.checked::marker { content: &quot;\2612&quot;; }
         <location filename="../../main.cpp" line="142"/>
         <source>Show build options.</source>
         <translation>显示编译选项.</translation>
+    </message>
+</context>
+<context>
+    <name>VideoPlayerInitProxy</name>
+    <message>
+        <source>Video playback needs mpv.
+Set the mpv folder in Preferences (P).</source>
+        <translation>视频播放需要 mpv。
+请在设置（P）里指定 mpv 文件夹。</translation>
     </message>
 </context>
 </TS>

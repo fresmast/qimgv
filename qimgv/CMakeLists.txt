@@ -71,7 +71,7 @@ target_compile_features(qimgv PRIVATE cxx_std_17)
 set_target_properties(qimgv PROPERTIES CXX_EXTENSIONS OFF)
 
 # LINK STUFF
-target_link_libraries(qimgv PRIVATE Qt${QT_VERSION_MAJOR}::Core Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Svg Qt${QT_VERSION_MAJOR}::PrintSupport ZLIB::ZLIB)
+target_link_libraries(qimgv PRIVATE Qt${QT_VERSION_MAJOR}::Core Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Svg Qt${QT_VERSION_MAJOR}::PrintSupport ZLIB::ZLIB LibLZMA::LibLZMA)
 if(QT_VERSION_MAJOR GREATER_EQUAL 6)
     target_link_libraries(qimgv PRIVATE Qt${QT_VERSION_MAJOR}::OpenGLWidgets)
 endif()
@@ -98,6 +98,14 @@ endif()
 if(OPENCV_SUPPORT)
     target_link_libraries(qimgv PRIVATE ${OpenCV_LIBS})
     target_compile_definitions(qimgv PRIVATE USE_OPENCV)
+endif()
+if(AVIF_SUPPORT AND AVIF_FOUND)
+    target_link_libraries(qimgv PRIVATE PkgConfig::AVIF)
+    target_compile_definitions(qimgv PRIVATE USE_LIBAVIF)
+endif()
+if(JXL_SUPPORT AND JXL_FOUND)
+    target_link_libraries(qimgv PRIVATE PkgConfig::JXL)
+    target_compile_definitions(qimgv PRIVATE USE_LIBJXL)
 endif()
 
 # generate proper GUI program on specified platform

@@ -422,7 +422,7 @@ void DirectoryManager::addEntriesFromDirectory(std::vector<FSEntry> &entryVec, Q
                 continue;
             }
             dirEntryVec.emplace_back(newEntry);
-        } else if (VirtualFs::isArchiveFile(name)) {
+        } else if (VirtualFs::isArchiveFile(path)) {
             // archives are browsable as folders
             dirEntryVec.emplace_back(FSEntry(VirtualFs::join(path, QString()), name, true));
         } else if (match.hasMatch()) {
@@ -466,7 +466,7 @@ void DirectoryManager::addEntriesFromDirectoryRecursive(std::vector<FSEntry> &en
         QString path = QString::fromStdString(entry.path().generic_string());
         if(entry.is_directory())
             continue;
-        if(VirtualFs::isArchiveFile(name)) {
+        if(VirtualFs::isArchiveFile(path)) {
             addEntriesFromArchive(entryVec, path);
             continue;
         }

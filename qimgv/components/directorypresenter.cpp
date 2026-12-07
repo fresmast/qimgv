@@ -253,19 +253,26 @@ void DirectoryPresenter::onDroppedInto(const QMimeData *data, QObject *source, i
     if(!data->hasUrls() || model->source() != SOURCE_DIRECTORY)
         return;
 
-    // ignore drops into selected / current folder when we are the source of dropEvent
-    if(source && (view->selection().contains(targetIndex) || targetIndex == -1) )
-        return;
-    // ignore drops into a file
-    // todo: drop into a current dir when target is a file
-    if(showDirs() && targetIndex >= model->dirCount())
-        return;
-
     // convert urls to qstrings
     QStringList pathList;
     QList<QUrl> urlList = data->urls();
     for(int i = 0; i < urlList.size(); ++i)
         pathList.append(urlList.at(i).toLocalFile());
+
+    // drops from outside of the application (explorer, desktop, other programs)
+    // open the dropped file or directory instead of moving it into the current dir
+    if(!source) {
+        emit droppedInExternally(pathList);
+        return;
+    }
+
+    // ignore drops into selected / current folder when we are the source of dropEvent
+    if(view->selection().contains(targetIndex) || targetIndex == -1)
+        return;
+    // ignore drops into a file
+    // todo: drop into a current dir when target is a file
+    if(showDirs() && targetIndex >= model->dirCount())
+        return;
 
     // get target dir path
     QString destDir;
